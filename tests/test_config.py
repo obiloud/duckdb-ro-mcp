@@ -34,7 +34,7 @@ def test_from_env_parses_positive_max_rows(monkeypatch: pytest.MonkeyPatch) -> N
 def test_from_env_raises_when_path_is_missing(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("DUCKDB_PATH", raising=False)
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="non-empty"):
         ServerConfig.from_env()
 
 
@@ -43,7 +43,7 @@ def test_from_env_raises_when_path_is_whitespace_only(
 ) -> None:
     monkeypatch.setenv("DUCKDB_PATH", "   ")
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="non-empty"):
         ServerConfig.from_env()
 
 
@@ -84,7 +84,7 @@ def test_server_config_is_immutable(
     config = ServerConfig.from_env()
 
     with pytest.raises(FrozenInstanceError):
-        setattr(config, "duckdb_path", tmp_path)
+        config.duckdb_path = tmp_path
 
 
 def test_domain_exceptions_inherit_from_duckdb_mcp_error() -> None:

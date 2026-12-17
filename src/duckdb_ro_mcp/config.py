@@ -1,4 +1,5 @@
 from __future__ import annotations
+
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,10 +27,10 @@ class ServerConfig:
         if max_rows_str:
             try:
                 max_rows = int(max_rows_str)
-            except ValueError:
+            except ValueError as err:
                 raise ValueError(
                     f"DUCKDB_MAX_ROWS must be a positive integer, got {max_rows_str!r}"
-                )
+                ) from err
             if max_rows <= 0:
                 raise ValueError(
                     f"DUCKDB_MAX_ROWS must be a positive integer, got {max_rows_str!r}"

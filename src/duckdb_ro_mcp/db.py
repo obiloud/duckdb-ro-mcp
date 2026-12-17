@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-from pathlib import Path
 from typing import Any
 
 import duckdb
@@ -9,7 +8,6 @@ import duckdb
 from duckdb_ro_mcp.config import ServerConfig
 from duckdb_ro_mcp.exceptions import (
     DatabaseNotFoundError,
-    DuckDbMcpError,
     QueryExecutionError,
     ReadOnlyViolationError,
 )
@@ -88,7 +86,7 @@ def execute_read_query(
     try:
         con = duckdb.connect(str(config.duckdb_path), read_only=True)
     except Exception as e:
-        raise QueryExecutionError(f"Failed to connect to database: {e}")
+        raise QueryExecutionError(f"Failed to connect to database: {e}") from e
 
     try:
         # Execute query with parameters if provided
@@ -105,6 +103,6 @@ def execute_read_query(
         return result
 
     except duckdb.Error as e:
-        raise QueryExecutionError(f"Query execution failed: {e}")
+        raise QueryExecutionError(f"Query execution failed: {e}") from e
     finally:
         con.close()
