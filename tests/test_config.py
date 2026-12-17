@@ -84,7 +84,7 @@ def test_server_config_is_immutable(
     config = ServerConfig.from_env()
 
     with pytest.raises(FrozenInstanceError):
-        setattr(config, "duckdb_path", tmp_path)
+        setattr(config, "duckdb_path", tmp_path)  # noqa: B010
 
 
 def test_domain_exceptions_inherit_from_duckdb_mcp_error() -> None:

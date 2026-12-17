@@ -84,7 +84,7 @@ class Server:
             # Handle empty result sets
             if not result:
                 return []
-            
+
             # Convert tuples to dictionaries (execute_read_query returns tuples)
             columns = self._connection.execute(sql, params).description
             dicts = []
