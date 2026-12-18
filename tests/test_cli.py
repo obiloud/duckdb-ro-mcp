@@ -10,8 +10,7 @@ from duckdb_ro_mcp.cli import main, parse_args
 
 def test_parse_args_parses_duckdb_path_and_max_rows() -> None:
     """Test that parse_args correctly parses --duckdb-path and --max-rows."""
-    args = parse_args(
-        ["--duckdb-path", "/tmp/test.duckdb", "--max-rows", "500"])
+    args = parse_args(["--duckdb-path", "/tmp/test.duckdb", "--max-rows", "500"])
 
     assert args.duckdb_path == Path("/tmp/test.duckdb")
     assert args.max_rows == 500
@@ -36,8 +35,7 @@ def test_parse_args_non_positive_max_rows_raises_system_exit() -> None:
     """Test that non-positive max-rows raises SystemExit."""
     for value in ["0", "-1"]:
         with pytest.raises(SystemExit) as exc_info:
-            parse_args(
-                ["--duckdb-path", "/tmp/test.duckdb", "--max-rows", value])
+            parse_args(["--duckdb-path", "/tmp/test.duckdb", "--max-rows", value])
 
         assert exc_info.value.code == 1
 
@@ -46,8 +44,7 @@ def test_parse_args_non_integer_max_rows_raises_system_exit() -> None:
     """Test that non-integer max-rows raises SystemExit."""
     for value in ["abc", "1.5"]:
         with pytest.raises(SystemExit) as exc_info:
-            parse_args(
-                ["--duckdb-path", "/tmp/test.duckdb", "--max-rows", value])
+            parse_args(["--duckdb-path", "/tmp/test.duckdb", "--max-rows", value])
 
         assert exc_info.value.code == 1
 

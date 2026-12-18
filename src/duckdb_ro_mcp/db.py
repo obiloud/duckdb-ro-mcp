@@ -13,6 +13,68 @@ from duckdb_ro_mcp.exceptions import (
 )
 
 
+def _validate_sql(sql: str) -> None:
+    """Validate SQL query for read-only compliance.
+
+    Args:
+        sql: The SQL query to validate.
+
+    Raises:
+        QueryExecutionError: If the SQL is empty or has invalid syntax.
+        ReadOnlyViolationError: If the SQL contains write/mutating operations.
+    """
+    # Reject empty SQL
+    sql = sql.strip()
+    if not sql:
+        raise QueryExecutionError("Empty SQL query")
+
+    # Strip comments for multi-statement detection
+    cleaned_sql = re.sub(r"--.*?$", "", sql, flags=re.MULTILINE)
+    cleaned_sql = re.sub(r"/\*.*?\*/", "", cleaned_sql, flags=re.DOTALL)
+
+    # Reject multi-statement queries
+    if cleaned_sql.count(";") > 0:
+        raise ReadOnlyViolationError("Multi-statement queries are not allowed")
+
+    # Check for write/DDL/admin/mutating statements
+    sql_upper = sql.upper()
+    write_statements = [
+        "INSERT",
+        "UPDATE",
+        "DELETE",
+        "DROP",
+        "CREATE",
+        "ALTER",
+        "COPY",
+        "ATTACH",
+        "DETACH",
+        "INSTALL",
+        "LOAD",
+        "EXPORT",
+        "IMPORT",
+        "CALL",
+    ]
+
+    for stmt in write_statements:
+        pattern = rf"\b{stmt}\b"
+        if re.search(pattern, sql_upper):
+            raise ReadOnlyViolationError(f"Write operation not allowed: {stmt}")
+
+    # Check for mutating PRAGMA statements
+    pragma_mutations = [
+        "ENABLE_WRITE",
+        "WRITE",
+        "LOAD_EXTENSION",
+        "INSTALL_EXTENSION",
+        "SET ENABLE_WRITE",
+        "SET WRITE",
+        "ENABLE_LAZY_TRANSACTIONS",
+    ]
+    for pragma in pragma_mutations:
+        if re.search(rf"\b{pragma}\b", sql_upper):
+            raise ReadOnlyViolationError(f"Mutating PRAGMA not allowed: {pragma}")
+
+
 def execute_read_query(
     config: ServerConfig, sql: str, params: list[Any] | tuple[Any, ...] | None = None
 ) -> list[tuple[Any, ...]]:
@@ -44,43 +106,8 @@ def execute_read_query(
     if ";" in sql:
         raise ReadOnlyViolationError("Multi-statement queries are not allowed")
 
-    # Check for write/DDL/admin/mutating statements
-    sql_upper = sql.upper()
-    write_statements = [
-        "INSERT",
-        "UPDATE",
-        "DELETE",
-        "DROP",
-        "CREATE",
-        "ALTER",
-        "COPY",
-        "ATTACH",
-        "DETACH",
-        "INSTALL",
-        "LOAD",
-        "EXPORT",
-        "IMPORT",
-        "CALL",
-    ]
-
-    for stmt in write_statements:
-        # Check if statement appears at the beginning or after semicolon/whitespace
-        pattern = rf"\b{stmt}\b"
-        if re.search(pattern, sql_upper):
-            raise ReadOnlyViolationError(f"Write operation not allowed: {stmt}")
-
-    # Check for mutating PRAGMA statements
-    pragma_mutations = [
-        "ENABLE_WRITE",
-        "WRITE",
-        "LOAD_EXTENSION",
-        "INSTALL_EXTENSION",
-        "SET ENABLE_WRITE",
-        "SET WRITE",
-    ]
-    for pragma in pragma_mutations:
-        if re.search(rf"\b{pragma}\b", sql_upper):
-            raise ReadOnlyViolationError(f"Mutating PRAGMA not allowed: {pragma}")
+    # Validate SQL before execution
+    _validate_sql(sql)
 
     # Open read-only connection
     try:

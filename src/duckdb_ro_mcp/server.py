@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 from typing import Any
 
 import duckdb
@@ -68,17 +67,6 @@ class Server:
             QueryExecutionError: If the query fails due to syntax errors, or
                 missing database objects.
         """
-        # Check for multi-statement queries
-        cleaned_sql = re.sub(r"--.*?$", "", sql, flags=re.MULTILINE)
-        cleaned_sql = re.sub(r"/\*.*?\*/", "", cleaned_sql, flags=re.DOTALL)
-        if cleaned_sql.count(";") > 0:
-            raise ReadOnlyViolationError("Multi-statement queries are not allowed")
-
-        # Block PRAGMA statements explicitly
-        sql_upper = sql.strip().upper()
-        if sql_upper.startswith("PRAGMA"):
-            raise ReadOnlyViolationError(f"PRAGMA statements are not allowed: {sql}")
-
         try:
             result = execute_read_query(self.config, sql, params)
             # Handle empty result sets
