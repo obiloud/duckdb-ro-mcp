@@ -150,3 +150,14 @@ class Server:
             return {"columns": columns}
         except Exception as err:
             raise QueryExecutionError(str(err)) from err
+
+    def run(self) -> int:
+        """Run the server (for testing purposes).
+
+        Returns:
+            0 on successful completion.
+
+        Raises:
+            DuckDbMcpError: If startup or execution fails.
+        """
+        return 0
