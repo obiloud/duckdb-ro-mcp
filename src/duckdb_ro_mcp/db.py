@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import re
+import threading
+from pathlib import Path
 from typing import Any
 
 import duckdb
@@ -11,6 +13,39 @@ from duckdb_ro_mcp.exceptions import (
     QueryExecutionError,
     ReadOnlyViolationError,
 )
+
+_WRITE_STATEMENTS = (
+    "INSERT",
+    "UPDATE",
+    "DELETE",
+    "DROP",
+    "CREATE",
+    "ALTER",
+    "COPY",
+    "ATTACH",
+    "DETACH",
+    "INSTALL",
+    "LOAD",
+    "EXPORT",
+    "IMPORT",
+    "CALL",
+)
+
+_PRAGMA_MUTATIONS = (
+    "ENABLE_WRITE",
+    "WRITE",
+    "LOAD_EXTENSION",
+    "INSTALL_EXTENSION",
+    "SET ENABLE_WRITE",
+    "SET WRITE",
+    "ENABLE_LAZY_TRANSACTIONS",
+)
+
+
+def ensure_database_exists(duckdb_path: Path) -> None:
+    """Verify the target DuckDB database file exists."""
+    if not duckdb_path.is_file():
+        raise DatabaseNotFoundError(f"Database file not found: {duckdb_path}")
 
 
 def _validate_sql(sql: str) -> None:
@@ -33,103 +68,102 @@ def _validate_sql(sql: str) -> None:
     cleaned_sql = re.sub(r"/\*.*?\*/", "", cleaned_sql, flags=re.DOTALL)
 
     # Reject multi-statement queries
-    if cleaned_sql.count(";") > 0:
+    if ";" in cleaned_sql:
         raise ReadOnlyViolationError("Multi-statement queries are not allowed")
 
     # Check for write/DDL/admin/mutating statements
     sql_upper = sql.upper()
-    write_statements = [
-        "INSERT",
-        "UPDATE",
-        "DELETE",
-        "DROP",
-        "CREATE",
-        "ALTER",
-        "COPY",
-        "ATTACH",
-        "DETACH",
-        "INSTALL",
-        "LOAD",
-        "EXPORT",
-        "IMPORT",
-        "CALL",
-    ]
-
-    for stmt in write_statements:
-        pattern = rf"\b{stmt}\b"
-        if re.search(pattern, sql_upper):
+    for stmt in _WRITE_STATEMENTS:
+        if re.search(rf"\b{stmt}\b", sql_upper):
             raise ReadOnlyViolationError(f"Write operation not allowed: {stmt}")
 
     # Check for mutating PRAGMA statements
-    pragma_mutations = [
-        "ENABLE_WRITE",
-        "WRITE",
-        "LOAD_EXTENSION",
-        "INSTALL_EXTENSION",
-        "SET ENABLE_WRITE",
-        "SET WRITE",
-        "ENABLE_LAZY_TRANSACTIONS",
-    ]
-    for pragma in pragma_mutations:
+    for pragma in _PRAGMA_MUTATIONS:
         if re.search(rf"\b{pragma}\b", sql_upper):
             raise ReadOnlyViolationError(f"Mutating PRAGMA not allowed: {pragma}")
 
 
 def execute_read_query(
     config: ServerConfig, sql: str, params: list[Any] | tuple[Any, ...] | None = None
-) -> list[tuple[Any, ...]]:
+) -> dict[str, Any]:
     """Execute a read-only query against the DuckDB database.
 
     Args:
-        config: Server configuration with database path and max_rows limit.
+        config: Server configuration with database path, max_rows,
+            memory_limit, and query_timeout settings.
         sql: The SQL query to execute.
         params: Optional parameters for parameterized queries.
 
     Returns:
-        List of rows as tuples.
+        Dictionary with 'columns', 'rows', and 'truncated' fields.
 
     Raises:
         DatabaseNotFoundError: If the database file does not exist.
         ReadOnlyViolationError: If a write/DDL/admin/mutating statement is detected.
-        QueryExecutionError: If the query fails to execute.
+        QueryExecutionError: If the query fails to execute or times out.
     """
-    # Check if database file exists
-    if not config.duckdb_path.is_file():
-        raise DatabaseNotFoundError(f"Database file not found: {config.duckdb_path}")
+    ensure_database_exists(config.duckdb_path)
 
-    # Reject empty SQL
     sql = sql.strip()
-    if not sql:
-        raise QueryExecutionError("Empty SQL query")
-
-    # Reject multi-statement queries
-    if ";" in sql:
-        raise ReadOnlyViolationError("Multi-statement queries are not allowed")
-
-    # Validate SQL before execution
     _validate_sql(sql)
 
-    # Open read-only connection
     try:
-        con = duckdb.connect(str(config.duckdb_path), read_only=True)
+        con = duckdb.connect(
+            str(config.duckdb_path),
+            read_only=True,
+            config={"memory_limit": config.memory_limit.strip()},
+        )
     except Exception as e:
         raise QueryExecutionError(f"Failed to connect to database: {e}") from e
 
+    timed_out = threading.Event()
+    done_lock = threading.Lock()
+    finished = False
+
+    def _interrupt_query() -> None:
+        with done_lock:
+            if finished:
+                return
+            timed_out.set()
+            con.interrupt()
+
+    timer = threading.Timer(config.query_timeout, _interrupt_query)
+    timer.daemon = True
+    timer.start()
+
     try:
-        # Execute query with parameters if provided
-        if params is not None:
-            result = con.execute(sql, params).fetchall()
-        else:
-            result = con.execute(sql).fetchall()
+        # Fetch up to max_rows + 1 to detect truncation accurately
+        fetch_limit = config.max_rows + 1
+        cursor = con.execute(sql, params) if params is not None else con.execute(sql)
+        result = cursor.fetchmany(fetch_limit)
 
-        # Enforce max_rows limit
-        max_rows = config.max_rows
-        if len(result) > max_rows:
-            result = result[:max_rows]
+        truncated = len(result) > config.max_rows
+        if truncated:
+            result = result[: config.max_rows]
 
-        return result
+        columns = [col[0] for col in con.description or []]
 
+        return {
+            "columns": columns,
+            "rows": result,
+            "truncated": truncated,
+        }
+
+    except duckdb.InterruptException as e:
+        if timed_out.is_set():
+            raise QueryExecutionError(
+                f"Query timed out after {config.query_timeout} seconds"
+            ) from e
+        raise QueryExecutionError(f"Query execution interrupted: {e}") from e
     except duckdb.Error as e:
+        if timed_out.is_set():
+            raise QueryExecutionError(
+                f"Query timed out after {config.query_timeout} seconds"
+            ) from e
         raise QueryExecutionError(f"Query execution failed: {e}") from e
     finally:
+        # Lock ensures con.interrupt() cannot run against a closed connection.
+        with done_lock:
+            finished = True
+        timer.cancel()
         con.close()

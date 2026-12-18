@@ -4,29 +4,48 @@ import argparse
 import sys
 from pathlib import Path
 
-from duckdb_ro_mcp.config import ServerConfig
+from duckdb_ro_mcp.config import (
+    DEFAULT_MEMORY_LIMIT,
+    DEFAULT_QUERY_TIMEOUT,
+    ServerConfig,
+    validate_memory_limit,
+    validate_query_timeout,
+)
 from duckdb_ro_mcp.server import create_server
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """Parse command-line arguments."""
     parser = argparse.ArgumentParser(
-        prog="duckdb-ro-mcp",
-        description="Read-only DuckDB MCP server"
+        prog="duckdb-ro-mcp", description="Read-only DuckDB MCP server"
     )
 
     parser.add_argument(
         "--duckdb-path",
         type=Path,
         required=True,
-        help="Path to the DuckDB database file"
+        help="Path to the DuckDB database file",
     )
 
     parser.add_argument(
         "--max-rows",
         type=str,
         default="1000",
-        help="Maximum number of rows to return (default: 1000)"
+        help="Maximum number of rows to return (default: 1000)",
+    )
+
+    parser.add_argument(
+        "--memory-limit",
+        type=str,
+        default=DEFAULT_MEMORY_LIMIT,
+        help=f"DuckDB memory limit (default: {DEFAULT_MEMORY_LIMIT})",
+    )
+
+    parser.add_argument(
+        "--query-timeout",
+        type=str,
+        default=str(DEFAULT_QUERY_TIMEOUT),
+        help=f"Query timeout in seconds (default: {DEFAULT_QUERY_TIMEOUT})",
     )
 
     try:
@@ -48,9 +67,23 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         print(f"Invalid max-rows value: {args.max_rows}", file=sys.stderr)
         sys.exit(1)
 
+    try:
+        memory_limit = validate_memory_limit(args.memory_limit)
+    except ValueError:
+        print(f"Invalid memory-limit value: {args.memory_limit}", file=sys.stderr)
+        sys.exit(1)
+
+    try:
+        query_timeout = validate_query_timeout(float(args.query_timeout))
+    except ValueError:
+        print(f"Invalid query-timeout value: {args.query_timeout}", file=sys.stderr)
+        sys.exit(1)
+
     return argparse.Namespace(
         duckdb_path=args.duckdb_path,
-        max_rows=max_rows
+        max_rows=max_rows,
+        memory_limit=memory_limit,
+        query_timeout=query_timeout,
     )
 
 
@@ -61,7 +94,9 @@ def main(argv: list[str] | None = None) -> int:
 
         config = ServerConfig(
             duckdb_path=args.duckdb_path,
-            max_rows=args.max_rows
+            max_rows=args.max_rows,
+            memory_limit=args.memory_limit,
+            query_timeout=args.query_timeout,
         )
 
         server = create_server(config)

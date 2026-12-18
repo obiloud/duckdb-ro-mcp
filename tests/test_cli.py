@@ -149,3 +149,21 @@ class TestMain:
         assert result != 0
         captured = capsys.readouterr()
         assert "--unknown-flag" in captured.err
+
+
+class TestEntrypoint:
+    """Test CLI entrypoint configuration."""
+
+    def test_entrypoint_exists_in_pyproject_toml(self) -> None:
+        """Test that the entrypoint is defined in pyproject.toml."""
+        import tomllib
+        from pathlib import Path
+
+        pyproject = Path("pyproject.toml")
+        with open(pyproject, "rb") as f:
+            data = tomllib.load(f)
+
+        assert "project" in data
+        assert "scripts" in data["project"]
+        assert "duckdb-ro-mcp" in data["project"]["scripts"]
+        assert data["project"]["scripts"]["duckdb-ro-mcp"] == "duckdb_ro_mcp.cli:main"

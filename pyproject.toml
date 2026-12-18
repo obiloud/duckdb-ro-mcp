@@ -30,5 +30,8 @@ testpaths = ["tests"]
 requires = ["uv_build>=0.6.0,<0.11.0"]
 build-backend = "uv_build"
 
+[project.scripts]
+duckdb-ro-mcp = "duckdb_ro_mcp.cli:main"
+
 [tool.pyright]
 typeCheckingMode = "basic"

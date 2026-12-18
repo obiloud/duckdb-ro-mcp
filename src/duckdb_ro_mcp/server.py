@@ -2,16 +2,9 @@ from __future__ import annotations
 
 from typing import Any
 
-import duckdb
-
 from duckdb_ro_mcp.config import ServerConfig
-from duckdb_ro_mcp.db import execute_read_query
-from duckdb_ro_mcp.exceptions import (
-    DatabaseNotFoundError,
-    DuckDbMcpError,
-    QueryExecutionError,
-    ReadOnlyViolationError,
-)
+from duckdb_ro_mcp.db import ensure_database_exists, execute_read_query
+from duckdb_ro_mcp.exceptions import DuckDbMcpError, QueryExecutionError
 
 
 def create_server(config: ServerConfig) -> Server:
@@ -41,18 +34,14 @@ class Server:
         Raises:
             DatabaseNotFoundError: If the configured database file does not exist.
         """
+        ensure_database_exists(config.duckdb_path)
         self.config = config
-        db_path = config.duckdb_path
-        if not db_path.exists():
-            raise DatabaseNotFoundError(f"Database file not found: {db_path}")
-
-        self._connection = duckdb.connect(str(db_path), read_only=True)
 
     def run_query(
         self,
         sql: str,
         params: list[Any] | tuple[Any, ...] | None = None,
-    ) -> list[dict[str, Any]]:  # noqa: E501
+    ) -> list[dict[str, Any]]:
         """Execute a read-only SQL query and return results.
 
         Args:
@@ -60,34 +49,37 @@ class Server:
             params: Optional parameters for parameterized queries.
 
         Returns:
-            List of dictionaries representing query result rows.
+            List of dictionaries representing rows.
 
         Raises:
             ReadOnlyViolationError: If the query attempts a write operation.
             QueryExecutionError: If the query fails due to syntax errors, or
                 missing database objects.
         """
-        try:
-            result = execute_read_query(self.config, sql, params)
-            # Handle empty result sets
-            if not result:
-                return []
+        result = self.run_query_with_metadata(sql, params)
+        columns = result["columns"]
+        return [dict(zip(columns, row, strict=True)) for row in result["rows"]]
 
-            # Convert tuples to dictionaries (execute_read_query returns tuples)
-            columns = self._connection.execute(sql, params).description
-            dicts = []
-            for row in result:
-                dict_row = {}
-                for i, col in enumerate(columns):
-                    dict_row[col[0]] = row[i]
-                dicts.append(dict_row)
-            return dicts
-        except ReadOnlyViolationError:
-            raise
-        except DuckDbMcpError:
-            raise
-        except Exception as err:
-            raise QueryExecutionError(str(err)) from err
+    def run_query_with_metadata(
+        self,
+        sql: str,
+        params: list[Any] | tuple[Any, ...] | None = None,
+    ) -> dict[str, Any]:
+        """Execute a read-only SQL query and return results with metadata.
+
+        Args:
+            sql: The SQL query to execute.
+            params: Optional parameters for parameterized queries.
+
+        Returns:
+            Dictionary with 'columns', 'rows', and 'truncated' fields.
+
+        Raises:
+            ReadOnlyViolationError: If the query attempts a write operation.
+            QueryExecutionError: If the query fails due to syntax errors, or
+                missing database objects.
+        """
+        return execute_read_query(self.config, sql, params)
 
     def list_tables(self) -> list[str]:
         """List all tables in the database.
@@ -101,14 +93,13 @@ class Server:
         try:
             result = execute_read_query(
                 self.config,
-                "SELECT table_name FROM information_schema."
-                "tables WHERE table_type = 'BASE TABLE' "
+                "SELECT table_name FROM information_schema.tables "
+                "WHERE table_type = 'BASE TABLE' "
                 "ORDER BY table_name",
             )
-            # execute_read_query returns tuples, use index-based access
-            if result:
-                return [row[0] for row in result]
-            return []
+            return [row[0] for row in result["rows"]]
+        except DuckDbMcpError:
+            raise
         except Exception as err:
             raise QueryExecutionError(str(err)) from err
 
@@ -127,15 +118,17 @@ class Server:
         try:
             result = execute_read_query(
                 self.config,
-                "SELECT column_name, data_type FROM information_schema."
-                "columns WHERE table_name = ? ORDER BY ordinal_position",
+                "SELECT column_name, data_type FROM information_schema.columns "
+                "WHERE table_name = ? ORDER BY ordinal_position",
                 [table_name],
             )
-            if not result:
+            rows = result["rows"]
+            if not rows:
                 raise QueryExecutionError(f"Table not found: {table_name}")
-            # execute_read_query returns tuples, use index-based access
-            columns = {row[0]: row[1] for row in result}
-            return {"columns": columns}
+
+            return {"columns": {row[0]: row[1] for row in rows}}
+        except DuckDbMcpError:
+            raise
         except Exception as err:
             raise QueryExecutionError(str(err)) from err
 
