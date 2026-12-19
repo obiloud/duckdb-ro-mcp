@@ -53,8 +53,7 @@ def test_stdio_e2e_lifecycle_and_queries(temp_duckdb: Path) -> None:
                 # Write/DDL rejection (INSERT)
                 write_res = await session.call_tool(
                     "duckdb_read_query",
-                    arguments={
-                        "sql": "INSERT INTO items VALUES (3, 'cherry')"},
+                    arguments={"sql": "INSERT INTO items VALUES (3, 'cherry')"},
                 )
                 assert write_res.isError
                 write_content = write_res.content[0]
@@ -65,8 +64,7 @@ def test_stdio_e2e_lifecycle_and_queries(temp_duckdb: Path) -> None:
                 # Timeout / guardrail & post-timeout recovery
                 # (subsequent SELECT succeeds)
                 slow_sql = (
-                    "SELECT COUNT(*) FROM range(100000000) t1, "
-                    "range(100000000) t2"
+                    "SELECT COUNT(*) FROM range(100000000) t1, range(100000000) t2"
                 )
                 slow_res = await session.call_tool(
                     "duckdb_read_query",

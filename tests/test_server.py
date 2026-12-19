@@ -1,3 +1,5 @@
+import base64
+import json
 from pathlib import Path
 
 import duckdb
@@ -10,7 +12,11 @@ from duckdb_ro_mcp.exceptions import (
     QueryExecutionError,
     ReadOnlyViolationError,
 )
-from duckdb_ro_mcp.server import DuckDbMcpServer, create_server
+from duckdb_ro_mcp.server import (
+    DuckDbMcpServer,
+    create_server,
+    serialize_json_payload,
+)
 
 
 @pytest.fixture
@@ -124,6 +130,44 @@ class TestReadOnlyQueryTool:
         result = server.run_query("SELECT * FROM users WHERE name = ?", ["Alice"])
         assert len(result) == 1
         assert result[0]["name"] == "Alice"
+
+    def test_complex_types_json_serialization(self, config: ServerConfig) -> None:
+        """DuckDB temporal, decimal, and binary types serialize cleanly."""
+        con = duckdb.connect(str(config.duckdb_path))
+        con.execute(
+            """
+            CREATE TABLE complex_types (
+                d DATE,
+                t TIME,
+                ts TIMESTAMP,
+                dec DECIMAL(10, 2),
+                blob_col BLOB
+            )
+            """
+        )
+        con.execute(
+            """
+            INSERT INTO complex_types VALUES (
+                DATE '2024-01-01',
+                TIME '12:34:56',
+                TIMESTAMP '2024-01-01 12:34:56',
+                123.45,
+                '\x01\x02\x03'::BLOB
+            )
+            """
+        )
+        con.close()
+
+        server = create_server(config)
+        raw_result = server.run_query_with_metadata("SELECT * FROM complex_types")
+        parsed = json.loads(serialize_json_payload(raw_result))
+        assert len(parsed["rows"]) == 1
+        row = dict(zip(parsed["columns"], parsed["rows"][0], strict=True))
+        assert row["d"] == "2024-01-01"
+        assert row["t"] == "12:34:56"
+        assert row["ts"] == "2024-01-01T12:34:56"
+        assert row["dec"] == 123.45
+        assert base64.b64decode(row["blob_col"]) == b"\x01\x02\x03"
 
 
 class TestReadOnlyViolationHandling:
@@ -284,12 +328,18 @@ class TestSchemaCatalogInspection:
     """Test schema and catalog inspection tools."""
 
     def test_list_tables_returns_expected_tables(self, config: ServerConfig) -> None:
-        """list_tables should return all tables in the database."""
+        """list_tables should return all tables and views in the database."""
+        # Add a view to test view inclusion
+        con = duckdb.connect(str(config.duckdb_path))
+        con.execute("CREATE VIEW user_view AS SELECT id, name FROM users")
+        con.close()
+
         server = create_server(config)
         tables = server.list_tables()
         assert "users" in tables
         assert "products" in tables
-        assert len(tables) == 2
+        assert "user_view" in tables
+        assert len(tables) == 3
 
     def test_describe_table_returns_column_info(self, config: ServerConfig) -> None:
         """describe_table should return column names and types for a table."""

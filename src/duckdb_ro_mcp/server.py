@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import base64
 import json
+from datetime import date, datetime, time
+from decimal import Decimal
 from typing import Any
 
 from mcp import types
@@ -9,6 +12,22 @@ from mcp.server.fastmcp import FastMCP
 from duckdb_ro_mcp.config import ServerConfig
 from duckdb_ro_mcp.db import ensure_database_exists, execute_read_query
 from duckdb_ro_mcp.exceptions import DuckDbMcpError, ErrorCode, QueryExecutionError
+
+
+def _json_default(obj: Any) -> Any:
+    """Convert DuckDB-returned Python values into JSON-serializable types."""
+    if isinstance(obj, datetime | date | time):
+        return obj.isoformat()
+    if isinstance(obj, Decimal):
+        return float(obj)
+    if isinstance(obj, bytes | bytearray | memoryview):
+        return base64.b64encode(bytes(obj)).decode("ascii")
+    raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
+
+
+def serialize_json_payload(payload: Any) -> str:
+    """Serialize a query payload to JSON using DuckDB type conversions."""
+    return json.dumps(payload, default=_json_default)
 
 
 def create_server(config: ServerConfig) -> DuckDbMcpServer:
@@ -98,7 +117,7 @@ class DuckDbMcpServer:
             result = execute_read_query(
                 self.config,
                 "SELECT table_name FROM information_schema.tables "
-                "WHERE table_type = 'BASE TABLE' "
+                "WHERE table_type IN ('BASE TABLE', 'VIEW') "
                 "ORDER BY table_name",
             )
             return [row[0] for row in result["rows"]]
@@ -167,7 +186,7 @@ class DuckDbMcpServer:
             """Execute a read-only SQL query against the DuckDB database."""
             try:
                 result = self.run_query_with_metadata(sql, params)
-                return json.dumps(result)
+                return serialize_json_payload(result)
             except DuckDbMcpError as err:
                 error_payload = {
                     "error": str(err),
@@ -175,9 +194,7 @@ class DuckDbMcpServer:
                 }
                 return types.CallToolResult(
                     content=[
-                        types.TextContent(
-                            type="text", text=json.dumps(error_payload)
-                        )
+                        types.TextContent(type="text", text=json.dumps(error_payload))
                     ],
                     isError=True,
                 )
@@ -194,9 +211,7 @@ class DuckDbMcpServer:
                 }
                 return types.CallToolResult(
                     content=[
-                        types.TextContent(
-                            type="text", text=json.dumps(error_payload)
-                        )
+                        types.TextContent(type="text", text=json.dumps(error_payload))
                     ],
                     isError=True,
                 )
@@ -214,9 +229,7 @@ class DuckDbMcpServer:
                 }
                 return types.CallToolResult(
                     content=[
-                        types.TextContent(
-                            type="text", text=json.dumps(error_payload)
-                        )
+                        types.TextContent(type="text", text=json.dumps(error_payload))
                     ],
                     isError=True,
                 )
@@ -233,9 +246,7 @@ class DuckDbMcpServer:
                 }
                 return types.CallToolResult(
                     content=[
-                        types.TextContent(
-                            type="text", text=json.dumps(error_payload)
-                        )
+                        types.TextContent(type="text", text=json.dumps(error_payload))
                     ],
                     isError=True,
                 )
@@ -253,9 +264,7 @@ class DuckDbMcpServer:
                 }
                 return types.CallToolResult(
                     content=[
-                        types.TextContent(
-                            type="text", text=json.dumps(error_payload)
-                        )
+                        types.TextContent(type="text", text=json.dumps(error_payload))
                     ],
                     isError=True,
                 )
@@ -272,9 +281,7 @@ class DuckDbMcpServer:
                 }
                 return types.CallToolResult(
                     content=[
-                        types.TextContent(
-                            type="text", text=json.dumps(error_payload)
-                        )
+                        types.TextContent(type="text", text=json.dumps(error_payload))
                     ],
                     isError=True,
                 )

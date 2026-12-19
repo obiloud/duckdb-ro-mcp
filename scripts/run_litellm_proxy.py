@@ -19,7 +19,8 @@ from dotenv import load_dotenv
 
 
 def _load_env_files(repo_root: Path) -> None:
-    # Load repo .env first, then optional local override without clobbering explicit shell vars.
+    # Load repo .env first, then optional local override
+    # without clobbering explicit shell vars.
     for candidate in (repo_root / ".env", repo_root / ".env.local"):
         if candidate.is_file():
             load_dotenv(candidate, override=False)

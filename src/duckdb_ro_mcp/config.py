@@ -20,14 +20,11 @@ _MEMORY_LIMIT_RE = re.compile(
 def validate_memory_limit(value: str) -> str:
     """Validate and normalize a DuckDB memory limit string."""
     if not isinstance(value, str):
-        raise ValueError(
-            f"memory_limit must be a string, got {type(value).__name__}"
-        )
+        raise ValueError(f"memory_limit must be a string, got {type(value).__name__}")
     normalized = value.strip()
     if not _MEMORY_LIMIT_RE.fullmatch(normalized):
         raise ValueError(
-            "memory_limit must be a valid positive DuckDB memory size, "
-            f"got {value!r}"
+            f"memory_limit must be a valid positive DuckDB memory size, got {value!r}"
         )
     return normalized
 
