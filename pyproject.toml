@@ -5,7 +5,7 @@ description = "Read-only DuckDB Model Context Protocol (MCP) server"
 requires-python = ">=3.12"
 dependencies = [
     "duckdb>=1.1.0",
-    "mcp>=1.0.0",
+    "mcp>=1.0.0,<2.0.0",
     "pydantic>=2.0.0",
     "pyright>=1.1.414",
 ]
@@ -13,6 +13,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest>=8.0.0",
+    "python-dotenv>=1.2.4",
     "ruff>=0.8.0",
 ]
 

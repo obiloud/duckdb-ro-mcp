@@ -149,13 +149,7 @@ def execute_read_query(
             "truncated": truncated,
         }
 
-    except duckdb.InterruptException as e:
-        if timed_out.is_set():
-            raise QueryExecutionError(
-                f"Query timed out after {config.query_timeout} seconds"
-            ) from e
-        raise QueryExecutionError(f"Query execution interrupted: {e}") from e
-    except duckdb.Error as e:
+    except (duckdb.InterruptException, duckdb.Error) as e:
         if timed_out.is_set():
             raise QueryExecutionError(
                 f"Query timed out after {config.query_timeout} seconds"

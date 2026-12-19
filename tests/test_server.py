@@ -10,7 +10,7 @@ from duckdb_ro_mcp.exceptions import (
     QueryExecutionError,
     ReadOnlyViolationError,
 )
-from duckdb_ro_mcp.server import Server, create_server
+from duckdb_ro_mcp.server import DuckDbMcpServer, create_server
 
 
 @pytest.fixture
@@ -61,7 +61,7 @@ def invalid_config(tmp_path: Path) -> ServerConfig:
 
 def _create_numbers_server(
     db_path: Path, row_count: int, max_rows: int
-) -> Server:
+) -> DuckDbMcpServer:
     """Create a server backed by a database with sequential integer rows."""
     con = duckdb.connect(str(db_path))
     con.execute("CREATE TABLE numbers (id INTEGER)")

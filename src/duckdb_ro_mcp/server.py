@@ -1,28 +1,32 @@
 from __future__ import annotations
 
+import json
 from typing import Any
+
+from mcp import types
+from mcp.server.fastmcp import FastMCP
 
 from duckdb_ro_mcp.config import ServerConfig
 from duckdb_ro_mcp.db import ensure_database_exists, execute_read_query
-from duckdb_ro_mcp.exceptions import DuckDbMcpError, QueryExecutionError
+from duckdb_ro_mcp.exceptions import DuckDbMcpError, ErrorCode, QueryExecutionError
 
 
-def create_server(config: ServerConfig) -> Server:
+def create_server(config: ServerConfig) -> DuckDbMcpServer:
     """Create and return a read-only DuckDB MCP server.
 
     Args:
         config: Server configuration containing database path and max_rows limit.
 
     Returns:
-        A configured Server instance.
+        A configured DuckDbMcpServer instance.
 
     Raises:
         DatabaseNotFoundError: If the configured database file does not exist.
     """
-    return Server(config)
+    return DuckDbMcpServer(config)
 
 
-class Server:
+class DuckDbMcpServer:
     """Read-only DuckDB MCP server."""
 
     def __init__(self, config: ServerConfig) -> None:
@@ -101,7 +105,13 @@ class Server:
         except DuckDbMcpError:
             raise
         except Exception as err:
-            raise QueryExecutionError(str(err)) from err
+            err_msg = str(err)
+            code = ErrorCode.INTERNAL_ERROR
+            if "timed out" in err_msg.lower():
+                code = ErrorCode.QUERY_TIMEOUT
+            elif "memory" in err_msg.lower():
+                code = ErrorCode.MEMORY_LIMIT
+            raise QueryExecutionError(err_msg, code=code) from err
 
     def describe_table(self, table_name: str) -> dict[str, Any]:
         """Describe a table's schema.
@@ -130,10 +140,16 @@ class Server:
         except DuckDbMcpError:
             raise
         except Exception as err:
-            raise QueryExecutionError(str(err)) from err
+            err_msg = str(err)
+            code = ErrorCode.INTERNAL_ERROR
+            if "timed out" in err_msg.lower():
+                code = ErrorCode.QUERY_TIMEOUT
+            elif "memory" in err_msg.lower():
+                code = ErrorCode.MEMORY_LIMIT
+            raise QueryExecutionError(err_msg, code=code) from err
 
     def run(self) -> int:
-        """Run the server (for testing purposes).
+        """Run the server using stdio transport.
 
         Returns:
             0 on successful completion.
@@ -141,4 +157,127 @@ class Server:
         Raises:
             DuckDbMcpError: If startup or execution fails.
         """
+        mcp = FastMCP("duckdb-ro-mcp")
+
+        @mcp.tool()
+        def duckdb_read_query(
+            sql: str,
+            params: list[Any] | tuple[Any, ...] | None = None,
+        ) -> Any:
+            """Execute a read-only SQL query against the DuckDB database."""
+            try:
+                result = self.run_query_with_metadata(sql, params)
+                return json.dumps(result)
+            except DuckDbMcpError as err:
+                error_payload = {
+                    "error": str(err),
+                    "code": getattr(err, "code", ErrorCode.INTERNAL_ERROR),
+                }
+                return types.CallToolResult(
+                    content=[
+                        types.TextContent(
+                            type="text", text=json.dumps(error_payload)
+                        )
+                    ],
+                    isError=True,
+                )
+            except Exception as err:
+                err_msg = str(err)
+                code = ErrorCode.INTERNAL_ERROR
+                if "timed out" in err_msg.lower():
+                    code = ErrorCode.QUERY_TIMEOUT
+                elif "memory" in err_msg.lower():
+                    code = ErrorCode.MEMORY_LIMIT
+                error_payload = {
+                    "error": err_msg,
+                    "code": code,
+                }
+                return types.CallToolResult(
+                    content=[
+                        types.TextContent(
+                            type="text", text=json.dumps(error_payload)
+                        )
+                    ],
+                    isError=True,
+                )
+
+        @mcp.tool()
+        def duckdb_list_tables() -> Any:
+            """List all tables in the database."""
+            try:
+                tables = self.list_tables()
+                return json.dumps(tables)
+            except DuckDbMcpError as err:
+                error_payload = {
+                    "error": str(err),
+                    "code": getattr(err, "code", ErrorCode.INTERNAL_ERROR),
+                }
+                return types.CallToolResult(
+                    content=[
+                        types.TextContent(
+                            type="text", text=json.dumps(error_payload)
+                        )
+                    ],
+                    isError=True,
+                )
+            except Exception as err:
+                err_msg = str(err)
+                code = ErrorCode.INTERNAL_ERROR
+                if "timed out" in err_msg.lower():
+                    code = ErrorCode.QUERY_TIMEOUT
+                elif "memory" in err_msg.lower():
+                    code = ErrorCode.MEMORY_LIMIT
+                error_payload = {
+                    "error": err_msg,
+                    "code": code,
+                }
+                return types.CallToolResult(
+                    content=[
+                        types.TextContent(
+                            type="text", text=json.dumps(error_payload)
+                        )
+                    ],
+                    isError=True,
+                )
+
+        @mcp.tool()
+        def duckdb_describe_table(table_name: str) -> Any:
+            """Describe a table's schema."""
+            try:
+                desc = self.describe_table(table_name)
+                return json.dumps(desc)
+            except DuckDbMcpError as err:
+                error_payload = {
+                    "error": str(err),
+                    "code": getattr(err, "code", ErrorCode.INTERNAL_ERROR),
+                }
+                return types.CallToolResult(
+                    content=[
+                        types.TextContent(
+                            type="text", text=json.dumps(error_payload)
+                        )
+                    ],
+                    isError=True,
+                )
+            except Exception as err:
+                err_msg = str(err)
+                code = ErrorCode.INTERNAL_ERROR
+                if "timed out" in err_msg.lower():
+                    code = ErrorCode.QUERY_TIMEOUT
+                elif "memory" in err_msg.lower():
+                    code = ErrorCode.MEMORY_LIMIT
+                error_payload = {
+                    "error": err_msg,
+                    "code": code,
+                }
+                return types.CallToolResult(
+                    content=[
+                        types.TextContent(
+                            type="text", text=json.dumps(error_payload)
+                        )
+                    ],
+                    isError=True,
+                )
+
+        mcp.run(transport="stdio")
         return 0
