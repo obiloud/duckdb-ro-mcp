@@ -1,5 +1,6 @@
 __pycache__/
 .aider*
 .DS_Store
-
+.dev-tools/
+.prompts/
 .env
